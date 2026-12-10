@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Image Editor</title>
+    <meta name="description" content="Upload an image, describe your edit, and let Gemini transform it. Runs entirely in your browser.">
+    <meta name="theme-color" content="#1a202c">
+    <meta property="og:title" content="AI Image Editor">
+    <meta property="og:description" content="Upload an image, describe your edit, and let Gemini transform it.">
+    <meta property="og:type" content="website">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A8%3C/text%3E%3C/svg%3E">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #1a202c;
+            color: #e2e8f0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 1rem;
+        }
+        .container {
+            max-width: 36rem;
+            width: 100%;
+        }
+        .card {
+            background-color: #2d3748;
+            border-radius: 0.75rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            padding: 2rem;
+        }
+        #image-preview {
+            max-width: 100%;
+            border-radius: 0.5rem;
+            margin-top: 1rem;
+            display: none;
+        }
+        #generated-image {
+            max-width: 100%;
+            border-radius: 0.5rem;
+            margin-top: 1rem;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+        }
+        .file-input-label {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0.75rem 1.25rem;
+            background-color: #4a5568;
+            color: #e2e8f0;
+            border-radius: 0.5rem;
+            cursor: pointer;
+            transition: background-color 0.2s ease-in-out;
+        }
+        .file-input-label:hover {
+            background-color: #636b77;
+        }
+        .button {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0.75rem 1.25rem;
+            border-radius: 0.5rem;
+            font-weight: 600;
+            transition: all 0.2s ease-in-out;
+        }
+        .button-primary {
+            background-color: #4c51bf;
+            color: #e2e8f0;
+        }
+        .button-primary:hover {
+            background-color: #5a64b9;
+        }
+        .button-secondary {
+            background-color: #718096;
+            color: #e2e8f0;
+        }
+        .button-secondary:hover {
+            background-color: #8795a1;
+        }
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #4c51bf;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+            display: none;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .message-box {
+            background-color: #2d3748;
+            color: #e2e8f0;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            margin-top: 1rem;
+            display: none;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-200 flex items-center justify-center min-h-screen p-4">
+
+    <div class="container card">
+        <h1 class="text-3xl font-bold text-center mb-6">AI Image Editor</h1>
+
+        <div class="mb-6">
+            <label for="api-key-input" class="block text-sm font-medium mb-2">Gemini API key</label>
+            <div class="flex space-x-2">
+                <input type="password" id="api-key-input" autocomplete="off" spellcheck="false" placeholder="Paste your key (AIza...)" class="flex-1 p-2 rounded-lg bg-gray-700 text-gray-200 border border-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <button id="save-key-btn" class="button button-secondary" type="button">Save</button>
+            </div>
+            <p class="text-xs text-gray-400 mt-2">
+                Get a free key from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="underline">Google AI Studio</a>.
+                It is kept only in this browser (localStorage) and sent directly to Google, never to any other server.
+            </p>
+        </div>
+        
+        <div class="text-center mb-4">
+            <input type="file" id="image-upload" accept="image/*" class="hidden" />
+            <label for="image-upload" class="file-input-label">
+                Upload Image
+            </label>
+            <img id="image-preview" src="#" alt="Image Preview" class="max-w-full rounded-lg shadow-lg mt-4" />
+        </div>
+        
+        <div class="mt-4">
+            <label for="user-prompt-text" class="block text-sm font-medium mb-2">Enter your image idea:</label>
+            <textarea id="user-prompt-text" rows="3" class="w-full p-2 rounded-lg bg-gray-700 text-gray-200 border border-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="e.g., A vintage photo of a baddie wearing a silk saree"></textarea>
+            <button id="refine-prompt-btn" class="button button-secondary w-full mt-2">✨ Refine Prompt</button>
+        </div>
+
+        <div id="refined-prompt-container" class="mt-4 hidden">
+            <label for="refined-prompt-text" class="block text-sm font-medium mb-2">Refined Prompt:</label>
+            <textarea id="refined-prompt-text" rows="5" class="w-full p-2 rounded-lg bg-gray-700 text-gray-200 border border-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500" readonly></textarea>
+        </div>
+
+        <div class="mt-4 text-center">
+            <button id="generate-btn" class="button button-primary w-full" disabled>
+                <div id="generate-loader" class="loader mr-2"></div>
+                Generate Image
+            </button>
+        </div>
+
+        <div id="generated-image-container" class="mt-4 hidden flex flex-col items-center">
+            <h2 class="text-xl font-semibold mb-2 text-center">Generated Image</h2>
+            <img id="generated-image" src="#" alt="Generated Image" class="max-w-full rounded-lg shadow-xl" />
+            
+            <!-- NEW FLEX CONTAINER FOR BUTTONS -->
+            <div class="flex space-x-4 mt-4">
+                <button id="download-btn" class="button button-primary">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-1" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L10 11.586l1.293-1.293a1 1 0 111.414 1.414l-2 2a1 1 0 01-1.414 0l-2-2a1 1 0 010-1.414z" clip-rule="evenodd" />
+                        <path d="M10 3a1 1 0 011 1v7a1 1 0 11-2 0V4a1 1 0 011-1z" />
+                    </svg>
+                    Download
+                </button>
+                <button id="generate-story-btn" class="button button-secondary">✨ Generate Story</button>
+            </div>
+        </div>
+
+        <div id="story-container" class="mt-4 hidden">
+            <h2 class="text-xl font-semibold mb-2 text-center">Image Story</h2>
+            <div id="story-text" class="bg-gray-700 rounded-lg p-4 leading-relaxed"></div>
+        </div>
+
+        <div id="message-box" class="message-box mt-4 text-center"></div>
+    </div>
+
+    <script>
+        const imageUpload = document.getElementById('image-upload');
+        const imagePreview = document.getElementById('image-preview');
+        const userPromptText = document.getElementById('user-prompt-text');
+        const refinePromptBtn = document.getElementById('refine-prompt-btn');
+        const refinedPromptContainer = document.getElementById('refined-prompt-container');
+        const refinedPromptText = document.getElementById('refined-prompt-text');
+        const generateBtn = document.getElementById('generate-btn');
+        const generateLoader = document.getElementById('generate-loader');
+        const generatedImage = document.getElementById('generated-image');
+        const generatedImageContainer = document.getElementById('generated-image-container');
+        const generateStoryBtn = document.getElementById('generate-story-btn');
+        const downloadBtn = document.getElementById('download-btn'); 
+        const storyContainer = document.getElementById('story-container');
+        const storyText = document.getElementById('story-text');
+        const messageBox = document.getElementById('message-box');
+
+        let originalImageBase64 = null;
+        let generatedImageBase64 = null;
+        let originalImageType = 'image/jpeg';
+        let generatedImageType = 'image/jpeg';
+        let refinedImagePrompt = '';
+
+        const apiKeyInput = document.getElementById('api-key-input');
+        const saveKeyBtn = document.getElementById('save-key-btn');
+        const API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
+        const TEXT_MODEL = 'gemini-2.5-flash';
+        const IMAGE_MODEL = 'gemini-2.5-flash-image';
+        const KEY_STORAGE = 'gemini_api_key';
+
+        try {
+            apiKeyInput.value = localStorage.getItem(KEY_STORAGE) || '';
+        } catch (e) { /* storage unavailable */ }
+
+        saveKeyBtn.addEventListener('click', () => {
+            const key = apiKeyInput.value.trim();
+            try {
+                if (key) {
+                    localStorage.setItem(KEY_STORAGE, key);
+                    showMessage('API key saved in this browser.');
+                } else {
+                    localStorage.removeItem(KEY_STORAGE);
+                    showMessage('API key cleared.');
+                }
+            } catch (e) {
+                showMessage('Could not save the key (browser storage is blocked). It will be used for this session only.');
+            }
+        });
+
+        function getApiKey() {
+            const key = apiKeyInput.value.trim();
+            if (!key) {
+                showMessage('Please enter your Gemini API key first.');
+                apiKeyInput.focus();
+                return null;
+            }
+            return key;
+        }
+
+        function escapeHtml(str) {
+            return str.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
+        function showMessage(message) {
+            messageBox.textContent = message;
+            messageBox.style.display = 'block';
+            setTimeout(() => {
+                messageBox.style.display = 'none';
+            }, 5000);
+        }
+
+        // Helper function to convert Base64 string to a Blob object
+        function b64toBlob(b64Data, contentType = '', sliceSize = 512) {
+            const byteCharacters = atob(b64Data);
+            const byteArrays = [];
+
+            for (let offset = 0; offset < byteCharacters.length; offset += sliceSize) {
+                const slice = byteCharacters.slice(offset, offset + sliceSize);
+                const byteNumbers = new Array(slice.length);
+                for (let i = 0; i < slice.length; i++) {
+                    byteNumbers[i] = slice.charCodeAt(i);
+                }
+                const byteArray = new Uint8Array(byteNumbers);
+                byteArrays.push(byteArray);
+            }
+
+            return new Blob(byteArrays, { type: contentType });
+        }
+
+
+        async function makeApiCall(url, payload, apiKey) {
+            let response = null;
+            let retries = 0;
+            const maxRetries = 3;
+            let delay = 1000;
+
+            while (retries < maxRetries) {
+                try {
+                    response = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (response.status === 429) {
+                        retries++;
+                        await new Promise(res => setTimeout(res, delay));
+                        delay *= 2;
+                        continue;
+                    }
+
+                    if (!response.ok) {
+                        let detail = '';
+                        try { detail = (await response.json())?.error?.message || ''; } catch (e) {}
+                        const err = new Error(response.status === 400 || response.status === 403
+                            ? `Request rejected (${response.status}). Check your API key. ${detail}`
+                            : `API call failed with status ${response.status}. ${detail}`);
+                        // Client errors other than rate limiting will not succeed on retry
+                        err.noRetry = response.status >= 400 && response.status < 500;
+                        throw err;
+                    }
+
+                    return await response.json();
+
+                } catch (error) {
+                    console.error('Error during API call:', error);
+                    retries++;
+                    if (error.noRetry || retries >= maxRetries) {
+                        throw error;
+                    }
+                    await new Promise(res => setTimeout(res, delay));
+                    delay *= 2;
+                }
+            }
+            throw new Error('Too many requests. Please wait a moment and try again.');
+        }
+
+        imageUpload.addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (file) {
+                originalImageType = file.type;
+                const reader = new FileReader();
+                reader.onload = () => {
+                    imagePreview.src = reader.result;
+                    imagePreview.style.display = 'block';
+                    // Store only the Base64 data part
+                    originalImageBase64 = reader.result.split(',')[1];
+                    generateBtn.disabled = userPromptText.value.trim().length === 0;
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+        
+        // Ensure generate button is enabled/disabled correctly based on prompt input as well
+        userPromptText.addEventListener('input', () => {
+             // The idea changed, so any earlier refined prompt is out of date
+             refinedImagePrompt = '';
+             refinedPromptContainer.style.display = 'none';
+             generateBtn.disabled = !originalImageBase64 || userPromptText.value.trim().length === 0;
+        });
+        
+        // Initial check for generate button state
+        if (!originalImageBase64 || userPromptText.value.trim().length === 0) {
+            generateBtn.disabled = true;
+        }
+
+        refinePromptBtn.addEventListener('click', async () => {
+            const userText = userPromptText.value.trim();
+            if (!userText) {
+                showMessage('Please enter some text to refine.');
+                return;
+            }
+
+            const apiKey = getApiKey();
+            if (!apiKey) return;
+
+            refinePromptBtn.disabled = true;
+            refinePromptBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            refinedPromptText.value = "Refining your prompt...";
+            storyContainer.style.display = 'none';
+
+            try {
+                const payload = {
+                    contents: [{
+                        parts: [{
+                            text: `You are a creative image prompt generator. Expand and enhance the following brief description into a detailed, visually descriptive prompt suitable for an image generation AI. Focus on elements like lighting, style, mood, texture, and environment. Do not use the same wording as the user.
+                            User description: ${userText}`
+                        }]
+                    }]
+                };
+
+                const apiUrl = `${API_BASE}${TEXT_MODEL}:generateContent`;
+                const result = await makeApiCall(apiUrl, payload, apiKey);
+                
+                const refinedText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (refinedText) {
+                    refinedImagePrompt = refinedText;
+                    refinedPromptText.value = refinedText;
+                    refinedPromptContainer.style.display = 'block';
+                } else {
+                    showMessage('Could not refine prompt. Please try again.');
+                    refinedPromptText.value = 'Error refining prompt.';
+                }
+            } catch (error) {
+                console.error('Error refining prompt:', error);
+                refinedPromptText.value = 'Error refining prompt.';
+                showMessage('An error occurred. Please try again.');
+            } finally {
+                refinePromptBtn.disabled = false;
+                refinePromptBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        });
+
+        generateBtn.addEventListener('click', async () => {
+            if (!originalImageBase64) {
+                showMessage('Please upload an image first.');
+                return;
+            }
+            if (userPromptText.value.trim().length === 0) {
+                showMessage('Please enter a prompt.');
+                return;
+            }
+
+            const apiKey = getApiKey();
+            if (!apiKey) return;
+
+            generateLoader.style.display = 'inline-block';
+            generateBtn.disabled = true;
+            generateBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            storyContainer.style.display = 'none';
+            generatedImageContainer.style.display = 'none';
+            generatedImage.src = '';
+            
+            const promptToUse = refinedImagePrompt || userPromptText.value;
+            
+            try {
+                const payload = {
+                    contents: [{
+                        parts: [
+                            { text: promptToUse },
+                            {
+                                inlineData: {
+                                    mimeType: originalImageType,
+                                    data: originalImageBase64
+                                }
+                            }
+                        ]
+                    }],
+                    generationConfig: {
+                        responseModalities: ["IMAGE"]
+                    }
+                };
+
+                const apiUrl = `${API_BASE}${IMAGE_MODEL}:generateContent`;
+                const result = await makeApiCall(apiUrl, payload, apiKey);
+                
+                const imagePart = result?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
+                const base64Data = imagePart?.inlineData?.data;
+                const mimeType = imagePart?.inlineData?.mimeType;
+
+                if (base64Data && mimeType) {
+                    generatedImageBase64 = base64Data;
+                    generatedImageType = mimeType;
+                    const imageUrl = `data:${mimeType};base64,${base64Data}`;
+                    generatedImage.src = imageUrl;
+                    generatedImageContainer.style.display = 'flex';
+                } else {
+                    throw new Error('Image data not found in response.');
+                }
+            } catch (error) {
+                console.error('Error generating image:', error);
+                showMessage(`Failed to generate image. Please try again. ${error.message}`);
+            } finally {
+                generateLoader.style.display = 'none';
+                generateBtn.disabled = false;
+                generateBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        });
+
+        // IMPROVED DOWNLOAD LOGIC using Blob for reliability
+        downloadBtn.addEventListener('click', () => {
+            if (!generatedImageBase64) {
+                showMessage('Please generate an image first before downloading.');
+                return;
+            }
+            
+            // 1. Convert Base64 data to Blob
+            const blob = b64toBlob(generatedImageBase64, generatedImageType);
+            
+            // 2. Create a temporary URL for the Blob
+            const url = URL.createObjectURL(blob);
+            
+            // 3. Create a temporary download link
+            const link = document.createElement('a');
+            link.href = url; 
+            
+            let extension = '.jpeg';
+            if (generatedImageType.includes('png')) {
+                extension = '.png';
+            } else if (generatedImageType.includes('webp')) {
+                extension = '.webp';
+            }
+            
+            link.download = `ai_edit_${Date.now()}${extension}`;
+            
+            // 4. Trigger download and cleanup
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            
+            // Clean up the object URL to release memory
+            URL.revokeObjectURL(url);
+            
+            showMessage('Download initiated!');
+        });
+
+
+        generateStoryBtn.addEventListener('click', async () => {
+            if (!generatedImageBase64) {
+                showMessage('Please generate an image first.');
+                return;
+            }
+
+            const apiKey = getApiKey();
+            if (!apiKey) return;
+
+            generateStoryBtn.disabled = true;
+            generateStoryBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            storyText.textContent = "Writing your story...";
+            storyContainer.style.display = 'block';
+
+            try {
+                const payload = {
+                    contents: [{
+                        parts: [
+                            { text: "Write a short, whimsical story inspired by this image. Be creative and imaginative." },
+                            {
+                                inlineData: {
+                                    mimeType: generatedImageType,
+                                    data: generatedImageBase64
+                                }
+                            }
+                        ]
+                    }]
+                };
+
+                const apiUrl = `${API_BASE}${TEXT_MODEL}:generateContent`;
+                const result = await makeApiCall(apiUrl, payload, apiKey);
+
+                const story = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (story) {
+                    storyText.innerHTML = `<p>${escapeHtml(story).replace(/\n\n/g, '</p><p>')}</p>`;
+                } else {
+                    throw new Error('Story data not found in response.');
+                }
+            } catch (error) {
+                console.error('Error generating story:', error);
+                storyText.textContent = 'Failed to generate a story. Please try again.';
+                showMessage('An error occurred while generating the story.');
+            } finally {
+                generateStoryBtn.disabled = false;
+                generateStoryBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        });
+
+    </script>
+</body>
+</html>
